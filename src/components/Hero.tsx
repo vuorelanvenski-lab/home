@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import vkyLogo from '../kh.svg';
 
 const proxyOptions = [
   'https://corsproxy.io/?',
@@ -44,26 +45,9 @@ function Hero() {
   const heroRef = useRef<HTMLElement>(null);
   const [todayFood, setTodayFood] = useState<string>('Loading...');
   const [staffFood, setStaffFood] = useState<string>('Loading...');
-  const [tj, setTj] = useState<number | null>(null);
-  const [pokemon, setPokemon] = useState<{name: string, image: string} | null>(null);
   const [customTicker, setCustomTicker] = useState<string>(localStorage.getItem('customTickerText') || '');
   const [nextMeal, setNextMeal] = useState<{ name: string, time: string }>({ name: 'Ladataan...', time: '--:--:--' });
   const [weather, setWeather] = useState<{ temp: string, high: string, low: string, wind: string, precip: string } | null>(null);
-  const [notes, setNotes] = useState<string>(localStorage.getItem('vky_notes') || '');
-  const [notesFontSize, setNotesFontSize] = useState<number>(parseFloat(localStorage.getItem('vky_notes_fontSize') || '1.4'));
-
-  useEffect(() => {
-    const updateTj = () => {
-      const now = new Date();
-      const storedTj = localStorage.getItem('tj_target_date');
-      const targetDate = storedTj ? new Date(storedTj) : new Date('2026-09-16T00:00:00');
-      const diffMs = targetDate.getTime() - now.getTime();
-      setTj(Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
-    };
-    updateTj();
-    const interval = setInterval(updateTj, 60000);
-    return () => clearInterval(interval);
-  }, []);
 
   useEffect(() => {
     const fetchWeather = async () => {
@@ -114,9 +98,9 @@ function Hero() {
         target = dinner;
         mealName = 'Päivällinen';
       } else {
-        // Kello 16:00 jälkeen aletaan laskemaan huomisen lounasta
-        target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 11, 0, 0);
-        mealName = 'Lounas';
+        // Päivällisen jälkeen näytetään tekstiä keskiyöhön asti
+        setNextMeal({ name: 'Kaikki ruokailtu', time: '' });
+        return;
       }
 
       const diffMs = target.getTime() - now.getTime();
@@ -133,26 +117,6 @@ function Hero() {
     const interval = setInterval(updateMealCountdown, 1000);
     return () => clearInterval(interval);
   }, []);
-
-  useEffect(() => {
-    if (tj === null || tj <= 0) {
-      setPokemon(null);
-      return;
-    }
-    const fetchPokemon = async () => {
-      try {
-        const res = await fetchWithFallback(`https://pokeapi.co/api/v2/pokemon/${tj}`);
-        const data = await res.json();
-        setPokemon({
-          name: data.name,
-          image: data.sprites.other['official-artwork'].front_default || data.sprites.front_default
-        });
-      } catch (err) {
-        console.error('Failed to fetch Pokémon', err);
-      }
-    };
-    fetchPokemon();
-  }, [tj]);
 
   useEffect(() => {
     const restaurantId = 'c9266fa6-dd31-4800-92b2-1a41b6267613';
@@ -257,90 +221,12 @@ function Hero() {
     return () => clearInterval(foodInterval);
   }, []);
 
-  const handlePokemonClick = () => {
+  const handleTickerClick = () => {
     const input = window.prompt('Syötä vierivä teksti alareunaan (jätä tyhjäksi poistaaksesi):', customTicker);
     if (input !== null) {
       localStorage.setItem('customTickerText', input);
       setCustomTicker(input);
     }
-  };
-
-  const handleNotesChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const target = e.target;
-    let val = target.value;
-    const start = target.selectionStart;
-
-    const textBeforeCursor = val.substring(0, start);
-    const lineStart = textBeforeCursor.lastIndexOf('\n') + 1;
-    const currentLineBeforeCursor = textBeforeCursor.substring(lineStart);
-
-    // Word-tyyppinen formatointi: Vain jos käyttäjä juuri kirjoitti välilyönnin viivan perään rivin alussa
-    if (/^\s*-\s$/.test(currentLineBeforeCursor)) {
-      const newTextBeforeCursor = textBeforeCursor.substring(0, lineStart) + currentLineBeforeCursor.replace('-', '•');
-      val = newTextBeforeCursor + val.substring(start);
-      setNotes(val);
-      localStorage.setItem('vky_notes', val);
-      setTimeout(() => { target.selectionStart = target.selectionEnd = newTextBeforeCursor.length; }, 0);
-    } else {
-      setNotes(val);
-      localStorage.setItem('vky_notes', val);
-    }
-  };
-
-  const handleNotesKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter') {
-      const target = e.target as HTMLTextAreaElement;
-      const start = target.selectionStart;
-      const value = target.value;
-      const lineStart = value.lastIndexOf('\n', start - 1) + 1;
-      const currentLine = value.substring(lineStart, start);
-
-      // Etsitään pallura (•) tai viiva (-) rivin alusta
-      const bulletMatch = currentLine.match(/^(\s*[•-]\s+)/);
-      
-      if (bulletMatch) {
-        e.preventDefault();
-        const bullet = bulletMatch[1];
-        
-        // Jos rivillä on pelkkä pallura ja painetaan enter, poistetaan pallura
-        if (currentLine === bullet) {
-          const newValue = value.substring(0, lineStart) + value.substring(start);
-          setNotes(newValue);
-          localStorage.setItem('vky_notes', newValue);
-          setTimeout(() => { target.selectionStart = target.selectionEnd = lineStart; }, 0);
-        } else {
-          // Jatketaan listaa automaattisesti seuraavalle riville
-          const newValue = value.substring(0, start) + '\n' + bullet + value.substring(start);
-          setNotes(newValue);
-          localStorage.setItem('vky_notes', newValue);
-          setTimeout(() => { target.selectionStart = target.selectionEnd = start + 1 + bullet.length; }, 0);
-        }
-      }
-    }
-  };
-
-  const toggleBullet = () => {
-    const textarea = document.querySelector('.notes-textarea') as HTMLTextAreaElement;
-    if (!textarea) return;
-    const start = textarea.selectionStart;
-    const value = textarea.value;
-    const lineStart = value.lastIndexOf('\n', start - 1) + 1;
-    const newValue = value.substring(0, lineStart) + '• ' + value.substring(lineStart);
-    setNotes(newValue);
-    localStorage.setItem('vky_notes', newValue);
-    setTimeout(() => { textarea.focus(); textarea.selectionStart = textarea.selectionEnd = start + 2; }, 0);
-  };
-
-  const handleIncreaseFont = () => {
-    const newSize = Math.min(notesFontSize + 0.2, 3.0);
-    setNotesFontSize(newSize);
-    localStorage.setItem('vky_notes_fontSize', newSize.toString());
-  };
-
-  const handleDecreaseFont = () => {
-    const newSize = Math.max(notesFontSize - 0.2, 0.8);
-    setNotesFontSize(newSize);
-    localStorage.setItem('vky_notes_fontSize', newSize.toString());
   };
 
   return (
@@ -349,14 +235,8 @@ function Hero() {
       <div className="rapid-section" aria-live="polite">
         <div className="food-time-container">
           <div className="left-column">
-            <div className="rapid-rating rapid-rating-menu">
-              <p className="rapid-rating-title">Varusmiehet</p>
-              <p className="rapid-rating-menu-text">{todayFood}</p>
-            </div>
-            
-            <div className="rapid-rating rapid-rating-menu staff">
-              <p className="rapid-rating-title">Henkilöstö</p>
-              <p className="rapid-rating-menu-text">{staffFood}</p>
+            <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', width: '100%', minHeight: 0 }}>
+              <img src={vkyLogo} alt="vky logo" style={{ maxHeight: '100%', maxWidth: '90%', objectFit: 'contain', filter: 'drop-shadow(0 0 10px rgba(22, 163, 74, 0.45))' }} />
             </div>
           </div>
 
@@ -378,54 +258,37 @@ function Hero() {
             )}
 
             <div className="rapid-rating rapid-rating-meal">
-              <p className="rapid-rating-title" style={{ textAlign: 'center', marginBottom: '0.5rem' }}>
-                Seuraava ruokailu: {nextMeal.name}
-              </p>
-              <p className="meal-countdown-time">
-                {nextMeal.time}
-              </p>
+              {nextMeal.time === '' ? (
+                <p className="rapid-rating-title" style={{ textAlign: 'center', margin: 'auto', fontSize: '1.2rem', lineHeight: '1.5' }}>
+                  Päivän ruokailut<br/>ruokailtu
+                </p>
+              ) : (
+                <>
+                  <p className="rapid-rating-title" style={{ textAlign: 'center', marginBottom: '0.5rem' }}>
+                    Seuraava ruokailu: {nextMeal.name}
+                  </p>
+                  <p className="meal-countdown-time">
+                    {nextMeal.time}
+                  </p>
+                </>
+              )}
             </div>
 
-            {pokemon && (
-              <div 
-                className="rapid-rating rapid-rating-pokemon" 
-                onClick={handlePokemonClick} 
-                style={{ cursor: 'pointer' }} 
-                title="Aseta vierivä teksti"
-              >
-                <p className="rapid-rating-title" style={{ textAlign: 'center', marginBottom: 0 }}>Päivän Pokémon - #{tj}</p>
-                <img src={pokemon.image} alt={pokemon.name} className="pokemon-image" />
-                <p className="pokemon-name-animate">
-                  {pokemon.name}
-                </p>
-              </div>
-            )}
+            <div 
+              className="rapid-rating rapid-rating-menu staff" 
+              onClick={handleTickerClick} 
+              style={{ cursor: 'pointer' }} 
+              title="Aseta vierivä teksti"
+            >
+              <p className="rapid-rating-title">Henkilöstö</p>
+              <p className="rapid-rating-menu-text">{staffFood}</p>
+            </div>
           </div>
 
           <div className="right-column">
-            <div className="rapid-rating rapid-rating-notes">
-              <div className="notes-header">
-                <p className="rapid-rating-title" style={{ marginBottom: 0, textAlign: 'left' }}>Muistio</p>
-                <div className="notes-tools">
-                  <button className="notes-tool-btn" onClick={handleDecreaseFont} title="Pienennä tekstiä" style={{ fontWeight: 'bold' }}>
-                    A-
-                  </button>
-                  <button className="notes-tool-btn" onClick={handleIncreaseFont} title="Suurenna tekstiä" style={{ fontWeight: 'bold' }}>
-                    A+
-                  </button>
-                  <button className="notes-tool-btn" onClick={toggleBullet} title="Lisää lista">
-                    <i className="fas fa-list-ul"></i>
-                  </button>
-                </div>
-              </div>
-              <textarea 
-                className="notes-textarea"
-                value={notes}
-                onChange={handleNotesChange}
-                onKeyDown={handleNotesKeyDown}
-                placeholder="Kirjoita muistiinpanoja tähän..."
-                style={{ fontSize: `${notesFontSize}rem` }}
-              />
+            <div className="rapid-rating rapid-rating-menu varusmiehet">
+              <p className="rapid-rating-title">Varusmiehet</p>
+              <p className="rapid-rating-menu-text">{todayFood}</p>
             </div>
           </div>
         </div>
