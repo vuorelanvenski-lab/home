@@ -1,232 +1,163 @@
 import React, { useEffect, useRef, useState } from 'react';
 
-declare global {
-  interface Window {
-    VANTA: any;
+const proxyOptions = [
+  'https://corsproxy.io/?',
+  'https://api.allorigins.win/raw?url='
+];
+const TIMEOUT_MS = 8000;
+const MAX_RETRIES = 2;
+
+const fetchWithTimeout = async (url: string, timeoutMs: number = TIMEOUT_MS): Promise<Response> => {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timeoutId);
   }
-}
+};
+
+const fetchWithFallback = async (url: string, retryCount = 0): Promise<Response> => {
+  try {
+    const direct = await fetchWithTimeout(url);
+    if (direct.ok) return direct;
+  } catch (err) {}
+
+  for (const proxy of proxyOptions) {
+    try {
+      const proxied = await fetchWithTimeout(`${proxy}${encodeURIComponent(url)}`);
+      if (proxied.ok) return proxied;
+    } catch { continue; }
+  }
+
+  if (retryCount < MAX_RETRIES) {
+    const backoffMs = Math.min(1000 * Math.pow(2, retryCount), 5000);
+    await new Promise(resolve => setTimeout(resolve, backoffMs));
+    return fetchWithFallback(url, retryCount + 1);
+  }
+
+  throw new Error(`Failed to fetch`);
+};
 
 function Hero() {
   const heroRef = useRef<HTMLElement>(null);
-  const vantaEffect = useRef<any>(null);
-  const [weekday, setWeekday] = useState<string>('');
-  const [time, setTime] = useState<string>('');
-  const [nowPlaying, setNowPlaying] = useState<string>('Not playing');
-  const [weather, setWeather] = useState<string>('Loading...');
-  const [countdown, setCountdown] = useState<string>('Loading...');
   const [todayFood, setTodayFood] = useState<string>('Loading...');
+  const [staffFood, setStaffFood] = useState<string>('Loading...');
+  const [tj, setTj] = useState<number | null>(null);
+  const [pokemon, setPokemon] = useState<{name: string, image: string} | null>(null);
+  const [customTicker, setCustomTicker] = useState<string>(localStorage.getItem('customTickerText') || '');
+  const [nextMeal, setNextMeal] = useState<{ name: string, time: string }>({ name: 'Ladataan...', time: '--:--:--' });
+  const [weather, setWeather] = useState<{ temp: string, high: string, low: string, wind: string, precip: string } | null>(null);
+  const [notes, setNotes] = useState<string>(localStorage.getItem('vky_notes') || '');
+  const [notesFontSize, setNotesFontSize] = useState<number>(parseFloat(localStorage.getItem('vky_notes_fontSize') || '1.4'));
 
   useEffect(() => {
-    if (window.VANTA && heroRef.current && !vantaEffect.current) {
-      vantaEffect.current = window.VANTA.NET({
-        el: heroRef.current,
-        mouseControls: true,
-        touchControls: true,
-        gyroControls: false,
-        minHeight: 200.00,
-        minWidth: 200.00,
-        scale: 1.00,
-        scaleMobile: 1.00,
-        color: 0x8411d1,
-        backgroundColor: 0x0,
-        points: 17.00,
-        maxDistance: 10.00,
-        spacing: 20.00
-      });
-    }
-
-    return () => {
-      if (vantaEffect.current) {
-        vantaEffect.current.destroy();
-        vantaEffect.current = null;
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    const updateDateTime = () => {
+    const updateTj = () => {
       const now = new Date();
-      const weekdayStr = now.toLocaleDateString('en-US', {
-        weekday: 'long'
-      });
-      const timeStr = now.toLocaleTimeString('en-GB', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false
-      });
-      setWeekday(weekdayStr);
-      setTime(timeStr);
-    };
-
-    updateDateTime();
-    const interval = setInterval(updateDateTime, 1000);
-
-    return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    const apiKey = process.env.REACT_APP_LASTFM_API_KEY;
-    const username = process.env.REACT_APP_LASTFM_USERNAME;
-
-    if (!apiKey || !username) {
-      setNowPlaying('Set API key');
-      return;
-    }
-
-    const fetchNowPlaying = async () => {
-      try {
-        const response = await fetch(
-          `https://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks&user=${username}&api_key=${apiKey}&format=json&limit=1`
-        );
-
-        if (!response.ok) {
-          setNowPlaying('Unavailable');
-          return;
-        }
-
-        const data = await response.json();
-        // Last.fm returns track as object when limit=1, or array when multiple
-        const trackData = data?.recenttracks?.track;
-        const track = Array.isArray(trackData) ? trackData[0] : trackData;
-
-        if (!track) {
-          setNowPlaying('No track');
-          return;
-        }
-
-        const isNowPlaying = track['@attr']?.nowplaying === 'true';
-        const artist = track.artist?.['#text'] || track.artist || 'Unknown Artist';
-        const songName = track.name || 'Unknown Track';
-
-        if (isNowPlaying) {
-          setNowPlaying(`${artist} - ${songName}`);
-        } else {
-          setNowPlaying('Not playing');
-        }
-      } catch {
-        setNowPlaying('Unavailable');
-      }
-    };
-
-    fetchNowPlaying();
-    // Update every 15 seconds to show current track
-    const interval = setInterval(fetchNowPlaying, 15000);
-
-    return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    const targetDate = new Date('2026-09-16T00:00:00');
-
-    const updateCountdown = () => {
-      const now = new Date();
+      const storedTj = localStorage.getItem('tj_target_date');
+      const targetDate = storedTj ? new Date(storedTj) : new Date('2026-09-16T00:00:00');
       const diffMs = targetDate.getTime() - now.getTime();
-
-      if (diffMs <= 0) {
-        setCountdown('0 days');
-        return;
-      }
-
-      const days = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-      setCountdown(`${days} days`);
+      setTj(Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
     };
-
-    updateCountdown();
-    const interval = setInterval(updateCountdown, 60000);
-
+    updateTj();
+    const interval = setInterval(updateTj, 60000);
     return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
     const fetchWeather = async () => {
       try {
-        // Kajaani, Finland coordinates: 64.2222°N, 27.7286°E
         const response = await fetch(
-          'https://api.open-meteo.com/v1/forecast?latitude=64.2222&longitude=27.7286&current_weather=true'
+          'https://api.open-meteo.com/v1/forecast?latitude=64.2222&longitude=27.7286&current_weather=true&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=Europe%2FHelsinki'
         );
 
-        if (!response.ok) {
-          setWeather('Unavailable');
-          return;
-        }
+        if (!response.ok) return;
 
         const data = await response.json();
-        const temp = data?.current_weather?.temperature;
+        const currentTemp = Math.round(data?.current_weather?.temperature);
+        const wind = Math.round(data?.current_weather?.windspeed);
+        const high = Math.round(data?.daily?.temperature_2m_max?.[0]);
+        const low = Math.round(data?.daily?.temperature_2m_min?.[0]);
+        const precip = data?.daily?.precipitation_sum?.[0] || 0;
 
-        if (typeof temp === 'number') {
-          setWeather(`${Math.round(temp)}°C`);
-        } else {
-          setWeather('No data');
-        }
-      } catch {
-        setWeather('Unavailable');
+        setWeather({
+          temp: `${currentTemp}°C`,
+          high: `${high}°C`,
+          low: `${low}°C`,
+          wind: `${wind} m/s`,
+          precip: `${precip} mm`
+        });
+      } catch (err) {
+        console.error('Failed to fetch weather', err);
       }
     };
 
     fetchWeather();
-    // Update weather every 10 minutes
-    const interval = setInterval(fetchWeather, 600000);
-
+    const interval = setInterval(fetchWeather, 30 * 60000); // 30 minuuttia
     return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
+    const updateMealCountdown = () => {
+      const now = new Date();
+      const lunch = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 11, 0, 0);
+      const dinner = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 16, 0, 0);
+
+      let target: Date;
+      let mealName: string;
+
+      if (now.getTime() < lunch.getTime()) {
+        target = lunch;
+        mealName = 'Lounas';
+      } else if (now.getTime() < dinner.getTime()) {
+        target = dinner;
+        mealName = 'Päivällinen';
+      } else {
+        // Kello 16:00 jälkeen aletaan laskemaan huomisen lounasta
+        target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 11, 0, 0);
+        mealName = 'Lounas';
+      }
+
+      const diffMs = target.getTime() - now.getTime();
+      const hours = Math.floor(diffMs / (1000 * 60 * 60));
+      const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+      const seconds = Math.floor((diffMs % (1000 * 60)) / 1000);
+
+      const formattedTime = `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+
+      setNextMeal({ name: mealName, time: formattedTime });
+    };
+
+    updateMealCountdown();
+    const interval = setInterval(updateMealCountdown, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    if (tj === null || tj <= 0) {
+      setPokemon(null);
+      return;
+    }
+    const fetchPokemon = async () => {
+      try {
+        const res = await fetchWithFallback(`https://pokeapi.co/api/v2/pokemon/${tj}`);
+        const data = await res.json();
+        setPokemon({
+          name: data.name,
+          image: data.sprites.other['official-artwork'].front_default || data.sprites.front_default
+        });
+      } catch (err) {
+        console.error('Failed to fetch Pokémon', err);
+      }
+    };
+    fetchPokemon();
+  }, [tj]);
+
+  useEffect(() => {
     const restaurantId = 'c9266fa6-dd31-4800-92b2-1a41b6267613';
     const base = 'https://menu.leijonacatering.fi/AromieMenus/FI/Default/Leijona/HoikanhoviKajaani';
-    const proxyOptions = [
-      'https://corsproxy.io/?',
-      'https://api.allorigins.win/raw?url='
-    ];
     const today = new Date().toISOString().slice(0, 10);
-    const TIMEOUT_MS = 8000;
-    const MAX_RETRIES = 2;
-
-    const fetchWithTimeout = async (url: string, timeoutMs: number = TIMEOUT_MS): Promise<Response> => {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-      try {
-        return await fetch(url, { signal: controller.signal });
-      } finally {
-        clearTimeout(timeoutId);
-      }
-    };
-
-    const fetchWithFallback = async (url: string, retryCount = 0): Promise<Response> => {
-      // Try direct fetch first
-      try {
-        const direct = await fetchWithTimeout(url);
-        if (direct.ok) {
-          return direct;
-        }
-      } catch (err) {
-        // Direct fetch failed, proceed to proxies
-      }
-
-      // Try each proxy in sequence
-      for (const proxy of proxyOptions) {
-        try {
-          const proxied = await fetchWithTimeout(`${proxy}${encodeURIComponent(url)}`);
-          if (proxied.ok) {
-            return proxied;
-          }
-        } catch {
-          // Continue to next proxy
-          continue;
-        }
-      }
-
-      // If all attempts failed and we have retries left, wait and retry
-      if (retryCount < MAX_RETRIES) {
-        const backoffMs = Math.min(1000 * Math.pow(2, retryCount), 5000);
-        await new Promise(resolve => setTimeout(resolve, backoffMs));
-        return fetchWithFallback(url, retryCount + 1);
-      }
-
-      // Create a failed response
-      throw new Error(`Failed to fetch after ${MAX_RETRIES} retries and ${proxyOptions.length} proxies`);
-    };
 
     const decodeHtml = (value: string) => {
       const parser = new DOMParser();
@@ -246,151 +177,267 @@ function Hero() {
           return;
         }
 
-        if (!dinerGroupResponse.ok) {
-          setTodayFood('Menu service error');
-          return;
-        }
+        const dinerGroups = await dinerGroupResponse.json();
 
-        let dinerGroups;
-        try {
-          dinerGroups = await dinerGroupResponse.json();
-        } catch {
-          setTodayFood('Invalid menu format');
-          return;
-        }
-
-        const feedId = Array.isArray(dinerGroups) && dinerGroups.length > 0 ? dinerGroups[0]?.Id : null;
-
-        if (!feedId) {
-          setTodayFood('No menu for today');
-          return;
-        }
-
-        const rssUrl = `${base}/api/Common/Restaurant/GetRssFeed/${feedId}/0`;
-        let rssResponse;
-        try {
-          rssResponse = await fetchWithFallback(rssUrl);
-        } catch (err) {
-          setTodayFood('Feed unavailable');
-          return;
-        }
-
-        if (!rssResponse.ok) {
-          setTodayFood('Feed error');
-          return;
-        }
-
-        let xmlText;
-        try {
-          xmlText = await rssResponse.text();
-        } catch {
-          setTodayFood('Feed read error');
-          return;
-        }
-
-        const xmlDoc = new DOMParser().parseFromString(xmlText, 'text/xml');
-        
-        // Check for XML parse errors
-        if (xmlDoc.getElementsByTagName('parsererror').length > 0) {
-          setTodayFood('Invalid feed format');
-          return;
-        }
-
-        const descriptionNode = xmlDoc.querySelector('channel > item > description');
-        const descriptionRaw = descriptionNode?.textContent?.trim() || '';
-
-        if (!descriptionRaw) {
-          setTodayFood('No menu items found');
-          return;
-        }
-
-        let plain = decodeHtml(descriptionRaw).replace(/\s*\n\s*/g, '\n').trim();
-        
-        // Format menu into clean sections (Finnish names)
-        const sections = ['Aamupala', 'Lounas', 'Päivällinen', 'Iltapala'];
-        let formatted = '';
-        
-        sections.forEach((section) => {
-          const sectionRegex = new RegExp(`${section}:\\s*([^]*?)(?=(?:Aamupala:|Lounas:|Päivällinen:|Iltapala:|$))`, 'i');
-          const match = plain.match(sectionRegex);
+        // Apufunktio yhden ruokalistan hakemiseen
+        const fetchMenuForGroup = async (feedId: string) => {
+          const rssUrl = `${base}/api/Common/Restaurant/GetRssFeed/${feedId}/0`;
+          const rssResponse = await fetchWithFallback(rssUrl);
+          const xmlText = await rssResponse.text();
+          const xmlDoc = new DOMParser().parseFromString(xmlText, 'text/xml');
           
-          if (match && match[1]?.trim()) {
-            const items = match[1]
-              .split('<br>')
-              .map(item => item.trim())
-              .filter(item => item && item.length > 0);
-            
-            if (items.length > 0) {
-              formatted += `${section}:\n`;
-              items.forEach(item => {
-                formatted += `• ${item}\n`;
-              });
-              formatted += '\n';
-            }
+          const descriptionNode = xmlDoc.querySelector('channel > item > description');
+          const descriptionRaw = descriptionNode?.textContent?.trim() || '';
+
+          if (!descriptionRaw) return '';
+
+          // Palautetaan alkuperäinen toimiva parsintalogiikka
+          // Otetaan raakadatasta &lt;br&gt; ja muutetaan ne <br> jotta split('<br>') toimii
+          let plain = descriptionRaw.replace(/&lt;br\s*\/?[&gt;>]/gi, '<br>');
+          plain = decodeHtml(plain);
+          if (!plain.includes('<br>')) {
+            plain = descriptionRaw.replace(/&lt;br\s*\/?[&gt;>]/gi, '<br>');
           }
-        });
-        
-        setTodayFood(formatted.trim() || 'No menu items found');
+          
+          const sections = ['Aamupala', 'Lounas', 'Lounas 2', 'Päivällinen', 'Iltapala'];
+          let formatted = '';
+          
+          sections.forEach((section) => {
+            const sectionRegex = new RegExp(`${section}:\\s*([^]*?)(?=(?:Aamupala:|Lounas:|Lounas 2:|Päivällinen:|Iltapala:|$))`, 'i');
+            const match = plain.match(sectionRegex);
+            
+            if (match && match[1]?.trim()) {
+              const items = match[1]
+                .split('<br>')
+                .map(item => item.trim())
+                .filter(item => item && item.length > 0);
+              
+              if (items.length > 0) {
+                let displayTitle = section.charAt(0).toUpperCase() + section.slice(1);
+                
+                if (section.toLowerCase() === 'lounas 2') {
+                  displayTitle = 'Päivällinen';
+                }
+                
+                formatted += `${displayTitle}:\n`;
+                items.forEach(item => {
+                  formatted += `• ${item}\n`;
+                });
+                formatted += '\n';
+              }
+            }
+          });
+          
+          return formatted.trim() || plain.replace(/<br>/g, '\n');
+        };
+
+        // Haetaan Varusmiehet (yleensä listan ensimmäinen, indeksi 0)
+        if (Array.isArray(dinerGroups) && dinerGroups.length > 0 && dinerGroups[0]?.Id) {
+          const menu = await fetchMenuForGroup(dinerGroups[0].Id);
+          setTodayFood(menu || 'Ei varusmiesten ruokalistaa');
+        } else {
+          setTodayFood('Ei varusmiesten ruokalistaa');
+        }
+
+        // Haetaan Henkilöstö (yleensä listan toinen, indeksi 1)
+        if (Array.isArray(dinerGroups) && dinerGroups.length > 2 && dinerGroups[2]?.Id) {
+          const staffMenu = await fetchMenuForGroup(dinerGroups[2].Id);
+          setStaffFood(staffMenu || 'Ei henkilöstöruokailua');
+        } else {
+          setStaffFood('Ei henkilöstöruokailua');
+        }
       } catch (err) {
         setTodayFood('Menu load failed');
+        setStaffFood('Menu load failed');
       }
     };
 
     fetchTodayFood();
-    // Update food menu every 2 hours
     const foodInterval = setInterval(fetchTodayFood, 2 * 60 * 60 * 1000);
     return () => clearInterval(foodInterval);
   }, []);
 
+  const handlePokemonClick = () => {
+    const input = window.prompt('Syötä vierivä teksti alareunaan (jätä tyhjäksi poistaaksesi):', customTicker);
+    if (input !== null) {
+      localStorage.setItem('customTickerText', input);
+      setCustomTicker(input);
+    }
+  };
+
+  const handleNotesChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const target = e.target;
+    let val = target.value;
+    const start = target.selectionStart;
+
+    const textBeforeCursor = val.substring(0, start);
+    const lineStart = textBeforeCursor.lastIndexOf('\n') + 1;
+    const currentLineBeforeCursor = textBeforeCursor.substring(lineStart);
+
+    // Word-tyyppinen formatointi: Vain jos käyttäjä juuri kirjoitti välilyönnin viivan perään rivin alussa
+    if (/^\s*-\s$/.test(currentLineBeforeCursor)) {
+      const newTextBeforeCursor = textBeforeCursor.substring(0, lineStart) + currentLineBeforeCursor.replace('-', '•');
+      val = newTextBeforeCursor + val.substring(start);
+      setNotes(val);
+      localStorage.setItem('vky_notes', val);
+      setTimeout(() => { target.selectionStart = target.selectionEnd = newTextBeforeCursor.length; }, 0);
+    } else {
+      setNotes(val);
+      localStorage.setItem('vky_notes', val);
+    }
+  };
+
+  const handleNotesKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter') {
+      const target = e.target as HTMLTextAreaElement;
+      const start = target.selectionStart;
+      const value = target.value;
+      const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+      const currentLine = value.substring(lineStart, start);
+
+      // Etsitään pallura (•) tai viiva (-) rivin alusta
+      const bulletMatch = currentLine.match(/^(\s*[•-]\s+)/);
+      
+      if (bulletMatch) {
+        e.preventDefault();
+        const bullet = bulletMatch[1];
+        
+        // Jos rivillä on pelkkä pallura ja painetaan enter, poistetaan pallura
+        if (currentLine === bullet) {
+          const newValue = value.substring(0, lineStart) + value.substring(start);
+          setNotes(newValue);
+          localStorage.setItem('vky_notes', newValue);
+          setTimeout(() => { target.selectionStart = target.selectionEnd = lineStart; }, 0);
+        } else {
+          // Jatketaan listaa automaattisesti seuraavalle riville
+          const newValue = value.substring(0, start) + '\n' + bullet + value.substring(start);
+          setNotes(newValue);
+          localStorage.setItem('vky_notes', newValue);
+          setTimeout(() => { target.selectionStart = target.selectionEnd = start + 1 + bullet.length; }, 0);
+        }
+      }
+    }
+  };
+
+  const toggleBullet = () => {
+    const textarea = document.querySelector('.notes-textarea') as HTMLTextAreaElement;
+    if (!textarea) return;
+    const start = textarea.selectionStart;
+    const value = textarea.value;
+    const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+    const newValue = value.substring(0, lineStart) + '• ' + value.substring(lineStart);
+    setNotes(newValue);
+    localStorage.setItem('vky_notes', newValue);
+    setTimeout(() => { textarea.focus(); textarea.selectionStart = textarea.selectionEnd = start + 2; }, 0);
+  };
+
+  const handleIncreaseFont = () => {
+    const newSize = Math.min(notesFontSize + 0.2, 3.0);
+    setNotesFontSize(newSize);
+    localStorage.setItem('vky_notes_fontSize', newSize.toString());
+  };
+
+  const handleDecreaseFont = () => {
+    const newSize = Math.max(notesFontSize - 0.2, 0.8);
+    setNotesFontSize(newSize);
+    localStorage.setItem('vky_notes_fontSize', newSize.toString());
+  };
+
   return (
     <section className="hero" ref={heroRef}>
+      <div className="purple-divider" style={{ position: 'fixed', top: 0, left: 0, width: '100%', maxWidth: '100%', margin: 0, zIndex: 100 }}></div>
       <div className="rapid-section" aria-live="polite">
         <div className="food-time-container">
-          <div className="weekday-display">
-            {weekday}
-          </div>
-
-          <div className="menu-column">
+          <div className="left-column">
             <div className="rapid-rating rapid-rating-menu">
-              <i className="fas fa-utensils rapid-rating-icon" aria-hidden="true"></i>
-              <p className="rapid-rating-title">Today's Food</p>
+              <p className="rapid-rating-title">Varusmiehet</p>
               <p className="rapid-rating-menu-text">{todayFood}</p>
             </div>
-          </div>
-
-          <div className="time-display">
-            {time}
-          </div>
-        </div>
-
-        <div className="purple-divider"></div>
-
-        <div className="stats-column" aria-live="polite">
-          <div className="rapid-rating">
-            <i className="fas fa-cloud-sun rapid-rating-icon" aria-hidden="true"></i>
-            <p className="rapid-rating-title">Kajaani</p>
-            <p className="rapid-rating-value-static">{weather}</p>
-          </div>
-
-          <div className="rapid-rating">
-            <i className="fas fa-music rapid-rating-icon" aria-hidden="true"></i>
-            <p className="rapid-rating-title">Now Playing</p>
-            <div className="now-playing-ticker" aria-label={nowPlaying}>
-              <span className="now-playing-text">{nowPlaying}</span>
+            
+            <div className="rapid-rating rapid-rating-menu staff">
+              <p className="rapid-rating-title">Henkilöstö</p>
+              <p className="rapid-rating-menu-text">{staffFood}</p>
             </div>
           </div>
 
-          <div className="rapid-rating">
-            <i className="fas fa-hourglass-half rapid-rating-icon" aria-hidden="true"></i>
-            <p className="rapid-rating-title">TJ</p>
-            <p className="rapid-rating-value-static">{countdown}</p>
+          <div className="middle-column">
+              {weather && (
+              <div className="rapid-rating rapid-rating-weather">
+                <p className="rapid-rating-title" style={{ textAlign: 'center', marginBottom: '0.2rem' }}>Sää - Kajaani</p>
+                <div className="weather-main">
+                  <i className="fas fa-cloud-sun weather-icon" aria-hidden="true"></i>
+                  <span className="weather-temp">{weather.temp}</span>
+                </div>
+                <div className="weather-details">
+                  <span title="Päivän ylin"><i className="fas fa-arrow-up"></i> {weather.high}</span>
+                  <span title="Päivän alin"><i className="fas fa-arrow-down"></i> {weather.low}</span>
+                  <span title="Tuulen nopeus"><i className="fas fa-wind"></i> {weather.wind}</span>
+                  <span title="Sademäärä"><i className="fas fa-tint"></i> {weather.precip}</span>
+                </div>
+              </div>
+            )}
+
+            <div className="rapid-rating rapid-rating-meal">
+              <p className="rapid-rating-title" style={{ textAlign: 'center', marginBottom: '0.5rem' }}>
+                Seuraava ruokailu: {nextMeal.name}
+              </p>
+              <p className="meal-countdown-time">
+                {nextMeal.time}
+              </p>
+            </div>
+
+            {pokemon && (
+              <div 
+                className="rapid-rating rapid-rating-pokemon" 
+                onClick={handlePokemonClick} 
+                style={{ cursor: 'pointer' }} 
+                title="Aseta vierivä teksti"
+              >
+                <p className="rapid-rating-title" style={{ textAlign: 'center', marginBottom: 0 }}>Päivän Pokémon - #{tj}</p>
+                <img src={pokemon.image} alt={pokemon.name} className="pokemon-image" />
+                <p className="pokemon-name-animate">
+                  {pokemon.name}
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="right-column">
+            <div className="rapid-rating rapid-rating-notes">
+              <div className="notes-header">
+                <p className="rapid-rating-title" style={{ marginBottom: 0, textAlign: 'left' }}>Muistio</p>
+                <div className="notes-tools">
+                  <button className="notes-tool-btn" onClick={handleDecreaseFont} title="Pienennä tekstiä" style={{ fontWeight: 'bold' }}>
+                    A-
+                  </button>
+                  <button className="notes-tool-btn" onClick={handleIncreaseFont} title="Suurenna tekstiä" style={{ fontWeight: 'bold' }}>
+                    A+
+                  </button>
+                  <button className="notes-tool-btn" onClick={toggleBullet} title="Lisää lista">
+                    <i className="fas fa-list-ul"></i>
+                  </button>
+                </div>
+              </div>
+              <textarea 
+                className="notes-textarea"
+                value={notes}
+                onChange={handleNotesChange}
+                onKeyDown={handleNotesKeyDown}
+                placeholder="Kirjoita muistiinpanoja tähän..."
+                style={{ fontSize: `${notesFontSize}rem` }}
+              />
+            </div>
           </div>
         </div>
-
       </div>
+      
+      {customTicker && (
+        <div className="bottom-ticker-wrap">
+          <span className="bottom-ticker-text">{customTicker}</span>
+        </div>
+      )}
     </section>
   );
 }
 
 export default Hero;
-export {};
