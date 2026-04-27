@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import vkyLogo from '../VKY-logo.png';
 
 interface HeaderProps {
   onNavigate: (page: 'home') => void;
@@ -9,18 +8,7 @@ interface HeaderProps {
 function Header({ onNavigate, currentPage }: HeaderProps) {
   const [countdown, setCountdown] = useState<string>('Loading...');
   const [lomaTj, setLomaTj] = useState<string>('Loading...');
-  const [mankeliDays, setMankeliDays] = useState<string>('Loading...');
-
-  const handleMankeliChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const date = e.target.value;
-    if (date) {
-      localStorage.setItem('mankeliStartDate', date);
-      const now = new Date();
-      const mankeliDate = new Date(`${date}T00:00:00`);
-      const diffMankeli = Math.max(0, now.getTime() - mankeliDate.getTime());
-      setMankeliDays(`${Math.floor(diffMankeli / (1000 * 60 * 60 * 24))}`);
-    }
-  };
+  const [nextBatchTj, setNextBatchTj] = useState<string>('Loading...');
 
   const handleTjBatchChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const intakeDateStr = e.target.value;
@@ -68,21 +56,15 @@ function Header({ onNavigate, currentPage }: HeaderProps) {
         setLomaTj('?');
       }
 
-      // Mankeli logic: read start date from localStorage
-      let mankeliStored = localStorage.getItem('mankeliStartDate');
-      if (!mankeliStored) {
-        const oldMankeli = localStorage.getItem('lastMankeli');
-        if (oldMankeli) {
-          mankeliStored = new Date(parseInt(oldMankeli, 10)).toISOString().split('T')[0];
-        } else {
-          mankeliStored = new Date(Date.now() - 61 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-        }
-        localStorage.setItem('mankeliStartDate', mankeliStored);
+      // Next batch logic
+      const intakeDates = ['2026-01-05T00:00:00', '2026-07-06T00:00:00', '2027-01-04T00:00:00', '2027-07-05T00:00:00', '2028-01-03T00:00:00'];
+      const upcomingBatches = intakeDates.map(d => new Date(d)).filter(d => d.getTime() >= now.getTime());
+      if (upcomingBatches.length > 0) {
+        const diffBatchMs = upcomingBatches[0].getTime() - now.getTime();
+        setNextBatchTj(`${Math.ceil(diffBatchMs / (1000 * 60 * 60 * 24))}`);
+      } else {
+        setNextBatchTj('?');
       }
-      const mankeliDate = new Date(`${mankeliStored}T00:00:00`);
-      const diffMankeli = Math.max(0, now.getTime() - mankeliDate.getTime());
-      const daysMankeli = Math.floor(diffMankeli / (1000 * 60 * 60 * 24));
-      setMankeliDays(`${daysMankeli}`);
     };
 
     updateCountdown();
@@ -93,9 +75,7 @@ function Header({ onNavigate, currentPage }: HeaderProps) {
 
   return (
     <header className="main-header">
-      <div className="header-left" style={{ flex: 1, display: 'flex', justifyContent: 'flex-start' }}>
-        <img src={vkyLogo} alt="vky logo" className="header-logo" onClick={() => onNavigate('home')} style={{ cursor: 'pointer' }} />
-      </div>
+      <div className="header-left" style={{ flex: 1 }}></div>
       
       <div className="header-stats-container" style={{ flex: 3 }}>
         <div className="header-stat-item" title="Valitse saapumiserä" style={{ position: 'relative' }}>
@@ -139,21 +119,9 @@ function Header({ onNavigate, currentPage }: HeaderProps) {
         
         <span className="header-divider">|</span>
         
-        <div className="header-stat-item" title="Aseta mankelin alkamispäivä" style={{ position: 'relative' }}>
-          <input 
-            type="date" 
-            defaultValue={localStorage.getItem('mankeliStartDate') || ''}
-            onChange={handleMankeliChange}
-            onClick={(e) => {
-              try { (e.target as any).showPicker(); } catch (err) {}
-            }}
-            style={{
-              position: 'absolute', top: 0, left: 0, width: '100%', height: '100%',
-              opacity: 0, cursor: 'pointer'
-            }}
-          />
-          <span className="header-stat-value">{mankeliDays} <i className="fas fa-bug" aria-hidden="true"></i></span>
-          <span className="header-stat-label">Päiviä viime mankelista</span>
+        <div className="header-stat-item" title="Seuraava saapumiserä">
+          <span className="header-stat-value">{nextBatchTj} <i className="fas fa-user-clock" aria-hidden="true"></i></span>
+          <span className="header-stat-label">Uudet mosat TJ</span>
         </div>
         
       </div>
